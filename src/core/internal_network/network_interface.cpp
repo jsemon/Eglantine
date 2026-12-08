@@ -7,14 +7,14 @@
 #include <vector>
 #include <numeric>
 #include <ranges>
-#include <bit>
 
 #ifdef _WIN32
 #include <winsock2.h>
 #include <windows.h>
 #include <iphlpapi.h>
-#elif defined(__linux__) || defined(__ANDROID__)
+#elif defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__)
 #include <cerrno>
+#include <cstring>
 #include <ifaddrs.h>
 #include <net/if.h>
 #elif defined(__FreeBSD__)
@@ -104,14 +104,14 @@ std::vector<Network::NetworkInterface> GetAvailableNetworkInterfaces() {
 #else
 
 std::vector<Network::NetworkInterface> GetAvailableNetworkInterfaces() {
-#if defined(__ANDROID__) || defined(__linux__)
+#if defined(__ANDROID__) || defined(__linux__) || defined(__APPLE__)
     struct ifaddrs* ifaddr = nullptr;
     if (getifaddrs(&ifaddr) != 0) {
         LOG_ERROR(Network, "getifaddrs: {}", std::strerror(errno));
         return {};
     }
 
-    // TODO: This is still horrible, it was worse before (somehow)
+#if defined(__linux__) && !defined(__ANDROID__)
     struct RoutingEntry {
         std::string iface_name;
         u32 dest;
@@ -119,9 +119,6 @@ std::vector<Network::NetworkInterface> GetAvailableNetworkInterfaces() {
         u32 flags;
     };
     std::vector<RoutingEntry> routes{};
-#ifdef __ANDROID__
-    // Even through Linux based, we can't reliably obtain routing information from there :(
-#else
     if (std::ifstream file("/proc/net/route"); file.is_open()) {
         file.ignore((std::numeric_limits<std::streamsize>::max)(), '\n'); //ignore header
         for (std::string line; std::getline(file, line);) {
@@ -141,18 +138,20 @@ std::vector<Network::NetworkInterface> GetAvailableNetworkInterfaces() {
         || ifa->ifa_addr->sa_family != AF_INET /* Must be of kind AF_INET */
         || (ifa->ifa_flags & IFF_UP) == 0 || (ifa->ifa_flags & IFF_LOOPBACK) != 0) /* Not loopback */
             continue;
-        // Just use 0 as the gateway address if not found OR routes are empty :)
+        in_addr gw{};
+#if defined(__linux__) && !defined(__ANDROID__)
         auto const it = std::ranges::find_if(routes, [&ifa](auto const& e) {
             return e.iface_name == ifa->ifa_name
-                && e.dest == 0 // not the default route
+                && e.dest == 0 // default route
                 && (e.flags & 0x02) != 0; // flag RTF_GATEWAY (defined in <linux/route.h>)
         });
-        in_addr gw; // Solaris defines s_addr as a macro, can't use special C++ shenanigans here
-        gw.s_addr = it != routes.end() ? it->gateway : 0;
+        if (it != routes.end())
+            gw.s_addr = it->gateway;
+#endif
         ifaces.emplace_back(Network::NetworkInterface{
             .name = ifa->ifa_name,
-            .ip_address = std::bit_cast<struct sockaddr_in>(*ifa->ifa_addr).sin_addr,
-            .subnet_mask = std::bit_cast<struct sockaddr_in>(*ifa->ifa_netmask).sin_addr,
+            .ip_address = reinterpret_cast<const sockaddr_in*>(ifa->ifa_addr)->sin_addr,
+            .subnet_mask = reinterpret_cast<const sockaddr_in*>(ifa->ifa_netmask)->sin_addr,
             .gateway = gw
         });
     }

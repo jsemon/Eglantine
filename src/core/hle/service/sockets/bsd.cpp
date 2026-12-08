@@ -12,11 +12,13 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string_view>
 #include <thread>
 #include <tuple>
 #include <unordered_map>
@@ -1553,6 +1555,17 @@ std::optional<std::pair<s32, Errno>> BSD_USA::PollImpl(HLERequestContext& ctx,
     const s32 count = static_cast<s32>(std::count_if(
         fds.begin(), fds.end(), [](const PollFD& pollfd) { return True(pollfd.revents); }));
     const auto now = SelectClock::now();
+    // Mario Kart World's resolver needs the same guest BSD session as its eventfd poll.
+    static const bool mkw_poll_deadline_enabled = [] {
+        const char* value = std::getenv("EGLANTINE_EXPERIMENT_EVENTFD_POLL");
+        return value == nullptr || std::string_view{value} != "0";
+    }();
+    if (count == 0 && !retried && timeout == -1 && fds.size() == 1 &&
+        fds.front().events == PollEvents::In && !wait.entries.empty() &&
+        wait.entries.front().event_fd && mkw_poll_deadline_enabled &&
+        system.GetApplicationProcessProgramID() == 0x0400C3F00006E000ULL) {
+        request->deadline = now + std::chrono::milliseconds{25};
+    }
     if (count == 0 && now < request->deadline) {
         // A cancellation of socket operations, as on emulation shutdown, ends the wait.
         if (Network::SocketOperationsCancelled()) {

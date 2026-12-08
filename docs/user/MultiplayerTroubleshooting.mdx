@@ -67,7 +67,13 @@ For a virtual LAN such as ZeroTier, each player must join the same trusted virtu
 - **Check the game mode:** A room carries local-wireless traffic; it does not make local-only, single-console co-op work across separate emulator instances. Check whether the game offers a wireless/LAN mode.
 - **Allow for latency:** Local-wireless emulation is sensitive to latency and packet loss. If play disconnects or behaves inconsistently, try players nearer the host or a lower-latency network.
 
+### Network interface selection on macOS
+
+Stop the running game before opening the emulator's **Network** settings. The **Network Interface** list shows active interfaces with an IPv4 address, using macOS device names such as `en0`. To match a name to your Wi-Fi or Ethernet connection, run `networksetup -listallhardwareports` in Terminal. If the list is empty, connect to a network with IPv4 and reopen the settings.
+
 ### Wireless Play stalls before room discovery
+
+Mario Kart World uses a short polling deadline to prevent a stall when opening Wireless Play. Set `EGLANTINE_EXPERIMENT_EVENTFD_POLL=0` before launching Eglantine to disable the workaround for troubleshooting. To host, join an Eglantine multiplayer room before selecting **Wireless Play > Create Room** in the game.
 
 Before launching the game, set **Global Log Filter** to `*:Info Service:Debug` and reproduce the stall. Look for `eventfd poll` and `eventfd write` in the emulator log. The poll lines show whether the request is being retried and which events the descriptor reported. The write lines show whether a write reached the service and completed or was deferred. Restore your previous log filter after the capture.
 
