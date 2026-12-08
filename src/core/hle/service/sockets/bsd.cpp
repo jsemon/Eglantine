@@ -1432,6 +1432,7 @@ std::optional<std::pair<s32, Errno>> BSD_USA::PollImpl(HLERequestContext& ctx,
     // A poll that has to wait is deferred rather than answered, and this runs again whenever it
     // may be done, going on with the pollfds and deadline it was first sent with.
     std::optional<SelectRequest> request = select_notifier->Take(ctx);
+    const bool retried = request.has_value();
     if (!request) {
         LOG_DEBUG(Service, "called. nfds={} timeout={}", nfds, timeout);
         if (nfds <= 0) {
@@ -1499,6 +1500,10 @@ std::optional<std::pair<s32, Errno>> BSD_USA::PollImpl(HLERequestContext& ctx,
                     revents |= events & Network::PollEvents::Out;
                 }
                 pollfd.revents = Translate(revents);
+                LOG_DEBUG(Service,
+                          "eventfd poll fd={} retry={} version={} events={:#x} revents={:#x}",
+                          pollfd.fd, retried, version, static_cast<u32>(pollfd.events),
+                          static_cast<u32>(pollfd.revents));
             } else if (const auto emulated = descriptor->socket->EmulatedPoll(events)) {
                 entry.events = events;
                 entry.emulated = true;
@@ -2558,9 +2563,19 @@ std::optional<std::pair<s32, Errno>> BSD_USA::WriteImpl(HLERequestContext& ctx, 
         return std::pair<s32, Errno>{-1, Errno::BADF};
     }
     if (descriptor->event_fd) {
-        return EventFdIoImpl(ctx, fd, *descriptor, generation, [&](u64& blocked_version) {
-            return descriptor->event_fd->Write(message, blocked_version);
-        });
+        LOG_DEBUG(Service, "eventfd write requested fd={} bytes={} retry={}", fd, message.size(),
+                  retried.has_value());
+        const auto result =
+            EventFdIoImpl(ctx, fd, *descriptor, generation, [&](u64& blocked_version) {
+                return descriptor->event_fd->Write(message, blocked_version);
+            });
+        if (result) {
+            LOG_DEBUG(Service, "eventfd write fd={} bytes={} ret={} errno={}", fd, message.size(),
+                      result->first, static_cast<u32>(result->second));
+        } else {
+            LOG_DEBUG(Service, "eventfd write deferred fd={} bytes={}", fd, message.size());
+        }
+        return result;
     }
     // On a socket, write is send without flags.
     return Translate(descriptor->socket->Send(message, 0));

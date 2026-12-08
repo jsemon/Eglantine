@@ -161,6 +161,8 @@ No vendor-specific shader workaround is verified here. Check [Platform Caveats](
 
 ## Cache clearing
 
+If a pipeline cache record lists zero shaders or more shaders than the supported pipeline limit, Eglantine rejects the record. It can rebuild the affected cache, which may take longer on the next launch.
+
 Clear the game's shader cache using the migration dialog's **Clear Shader Cache** option when available. This is a useful first step after a crash, renderer change, or shader-related update; the game may take longer to compile shaders on its next run. Cache clearing does not repair an incompatible driver or guarantee a fix.
 
 ## When to stop and report

@@ -1283,6 +1283,10 @@ std::optional<Shader::ReplaceConstant> FileEnvironment::GetReplaceConstBuffer(u3
 void SerializePipeline(std::span<const char> key, std::span<const GenericEnvironment* const> envs,
                        const std::filesystem::path& filename, u32 cache_version,
                        bool with_mesh_state) try {
+    if (envs.empty() || envs.size() > Maxwell::MaxShaderProgram ||
+        !std::ranges::all_of(envs, &GenericEnvironment::CanBeSerialized)) {
+        return;
+    }
     std::ofstream file(filename, std::ios::binary | std::ios::ate | std::ios::app);
     file.exceptions(std::ifstream::failbit);
     if (!file.is_open()) {
@@ -1294,9 +1298,6 @@ void SerializePipeline(std::span<const char> key, std::span<const GenericEnviron
         // Write header
         file.write(MAGIC_NUMBER.data(), MAGIC_NUMBER.size())
             .write(reinterpret_cast<const char*>(&cache_version), sizeof(cache_version));
-    }
-    if (!std::ranges::all_of(envs, &GenericEnvironment::CanBeSerialized)) {
-        return;
     }
     const u32 num_envs{static_cast<u32>(envs.size())};
     file.write(reinterpret_cast<const char*>(&num_envs), sizeof(num_envs));
@@ -1370,6 +1371,11 @@ void LoadPipelines(
         const auto record_begin{file.tellg()};
         u32 num_envs{};
         file.read(reinterpret_cast<char*>(&num_envs), sizeof(num_envs));
+        if (num_envs == 0 || num_envs > Maxwell::MaxShaderProgram) {
+            throw std::ios_base::failure{
+                fmt::format("Invalid shader count {} in pipeline cache {}", num_envs,
+                            Common::FS::PathToUTF8String(filename))};
+        }
         std::vector<FileEnvironment> envs(num_envs);
         for (FileEnvironment& env : envs) {
             env.Deserialize(file, with_mesh_state);

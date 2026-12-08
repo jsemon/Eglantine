@@ -67,6 +67,10 @@ For a virtual LAN such as ZeroTier, each player must join the same trusted virtu
 - **Check the game mode:** A room carries local-wireless traffic; it does not make local-only, single-console co-op work across separate emulator instances. Check whether the game offers a wireless/LAN mode.
 - **Allow for latency:** Local-wireless emulation is sensitive to latency and packet loss. If play disconnects or behaves inconsistently, try players nearer the host or a lower-latency network.
 
+### Wireless Play stalls before room discovery
+
+Before launching the game, set **Global Log Filter** to `*:Info Service:Debug` and reproduce the stall. Look for `eventfd poll` and `eventfd write` in the emulator log. The poll lines show whether the request is being retried and which events the descriptor reported. The write lines show whether a write reached the service and completed or was deferred. Restore your previous log filter after the capture.
+
 ### Controller applet hangs or crashes
 
 If the game freezes or crashes while opening the controller configuration applet, first reproduce on the latest release, then check whether the same happens in single-player. Confirm controllers are configured before starting the game and that the expected player slots are enabled.
